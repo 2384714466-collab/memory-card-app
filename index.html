@@ -609,8 +609,9 @@
   .score-sec .ph{font-size:13px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;margin:4px 2px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px}
   .subj-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
   .subj-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px;position:relative}
-  .subj-card .sc-name{font-weight:700;font-size:15px;display:flex;align-items:center;gap:6px}
-  .subj-card .sc-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .subj-card .sc-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .subj-card .sc-name{font-weight:700;font-size:15px;display:flex;align-items:center;gap:6px;min-width:0}
+  .subj-card .sc-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:0}
   .subj-card .sc-badge{font-size:11px;padding:2px 7px;border-radius:20px;background:#f1f5f9;color:var(--text-2)}
   .subj-card .sc-badge.pass{background:#dcfce7;color:#166534}
   .subj-card .sc-badge.target{background:#dbeafe;color:#1e40af}
@@ -646,7 +647,8 @@
   .paper-row{background:var(--card);border:1px solid var(--border);border-radius:var(--radius-s);padding:12px 14px}
   .paper-row .pp-name{font-weight:800;font-size:15px;margin-bottom:6px;word-break:break-all}
   .paper-row .pp-date{font-size:12px;color:var(--text-3);font-weight:600;margin-left:6px;white-space:nowrap}
-  .paper-row .pp-expr{font-size:14px;line-height:1.9;color:var(--text-2);word-break:break-all}
+  .paper-row .pp-expr{font-size:14px;line-height:1.9;color:var(--text-2);word-break:normal;overflow-wrap:break-word}
+  .paper-row .pp-expr b,.paper-row .pp-expr .pp-sum{white-space:nowrap}   /* 分数与总分不拆行 */
   .paper-row .pp-expr b{color:var(--text)}
   .paper-row .pp-expr .pp-eq{color:var(--text-3);margin:0 2px}
   .paper-row .pp-expr .pp-sum{font-weight:800;color:var(--primary)}
@@ -2766,14 +2768,14 @@ function renderPreview(){
       </div>`;
     });
   }
+  const barBtns=`<div class="row" style="gap:10px;margin-bottom:0">
+      <button class="btn btn-ghost" style="flex:0 0 auto" onclick="importState.parsed=null;renderImport()">← 重新解析</button>
+      <button class="btn btn-primary btn-block" onclick="confirmImport()">✅ ${importState.targetId?'确认导入到本卡组':'确认生成卡组'}（${items.length}）</button>
+    </div>`;
   v.innerHTML=`
-    <div class="card">
-      <div class="row" style="gap:10px;margin-bottom:0">
-        <button class="btn btn-ghost" style="flex:0 0 auto" onclick="importState.parsed=null;renderImport()">← 重新解析</button>
-        <button class="btn btn-primary btn-block" onclick="confirmImport()">✅ ${importState.targetId?'确认导入到本卡组':'确认生成卡组'}（${items.length}）</button>
-      </div>
-    </div>
-    <div class="card">${body||'<div class="muted">无内容</div>'}</div>`;
+    <div class="card">${barBtns}</div>
+    <div class="card">${body||'<div class="muted">无内容</div>'}</div>
+    ${items.length?`<div class="card">${barBtns}</div>`:''}`;
 }
 function editQ(i,field,j,val){const p=importState.parsed.items[i];
   if(field==='opt')p.options[j]=val;else p[field]=val;}
@@ -4758,6 +4760,16 @@ function predictedTotal(p){
   });
   return sum==null?null:Math.round(sum*10)/10;
 }
+/* 预测最高分：各科最高分直接相加（无成绩的科目用默认分） */
+function predictedMaxTotal(p){
+  let sum=null;
+  planSubjects(p).forEach(s=>{
+    const m=subjStat(p,s.id).max;
+    const v=(m!=null)?m:((s.def!=null&&s.def!==''&&!isNaN(+s.def))?+s.def:null);
+    if(v!=null)sum=(sum==null?0:sum)+v;
+  });
+  return sum==null?null:Math.round(sum*10)/10;
+}
 /* 总分趋势：按考卷序号（如「2024年1卷」）汇总同卷各科目测试分（同理「同卷三门科目相加」）。
    仅当全部科目都存在该考卷序号的记录时才汇总该卷——少一门都不出总分点，避免缺科总分被误读为骤降；
    已删除科目的历史记录不参与汇总 */
@@ -4870,8 +4882,7 @@ function scoreLineChart(o){
   }
   let refs='';
   (o.refs||[]).forEach(r=>{ if(+r.y<=yMax&&+r.y>=yMin){const yy=Y(+r.y);
-    refs+=`<line x1="${pl}" y1="${yy.toFixed(1)}" x2="${w-pr}" y2="${yy.toFixed(1)}" stroke="${r.color}" stroke-width="1.2" stroke-dasharray="4 3"/>`;
-    refs+=`<text x="${w-pr}" y="${(yy-3).toFixed(1)}" text-anchor="end" font-size="9" fill="${r.color}">${r.label}</text>`;} });
+    refs+=`<line x1="${pl}" y1="${yy.toFixed(1)}" x2="${w-pr}" y2="${yy.toFixed(1)}" stroke="${r.color}" stroke-width="1.2" stroke-dasharray="4 3"/>`;} });
   /* 从参考线提取及格分/目标分，用于点染色 */
   let passY=null,targetY=null;
   (o.refs||[]).forEach(r=>{
@@ -4991,7 +5002,7 @@ function exportTotalExcel(){
     const map={}; d.items.forEach(it=>{map[it.id]=it.score;});
     const dt=(d._dates&&d._dates.length)?d._dates[0]:'';
     const cells=[d.paper,dt].concat(subs.map(s=>map[String(s.id)]!=null?map[String(s.id)]:''))
-      .concat([d.total,d.items.map(it=>`${fmtScoreNum(it.score)}（${it.name}${it.isDef?'·默认':''}）`).join('＋')]);
+      .concat([d.total,d.items.map(it=>it.isDef?`（${it.name}）`:`${fmtScoreNum(it.score)}（${it.name}）`).join('＋')]);
     return cells;
   }));
   let xml='<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>'
@@ -5020,11 +5031,13 @@ function scoreSubjectHtml(p,s){
     ].filter(Boolean)
   });
   return `<div class="score-sec"><div class="subj-card clickable" onclick="goToScoreSubject('${p.id}','${s.id}')">
-      <div class="sc-name">📘 ${esc(s.name)}</div>
-      <div class="sc-badges">
-        ${(s.pass!=null&&s.pass!=='')?`<span class="sc-badge pass">及格 ${s.pass}</span>`:''}
-        ${(s.target!=null&&s.target!=='')?`<span class="sc-badge target">目标 ${s.target}</span>`:''}
-        ${(s.full!=null&&s.full!=='')?`<span class="sc-badge">满分 ${s.full}</span>`:''}
+      <div class="sc-head">
+        <div class="sc-name">📘 ${esc(s.name)}</div>
+        <div class="sc-badges">
+          ${(s.pass!=null&&s.pass!=='')?`<span class="sc-badge pass">及格 ${s.pass}</span>`:''}
+          ${(s.target!=null&&s.target!=='')?`<span class="sc-badge target">目标 ${s.target}</span>`:''}
+          ${(s.full!=null&&s.full!=='')?`<span class="sc-badge">满分 ${s.full}</span>`:''}
+        </div>
       </div>
       <div class="score-stats">
         <div class="st"><div class="n">${st.count}</div><div class="l">测试次数</div></div>
@@ -5049,16 +5062,21 @@ function scoreTotalHtml(p){
   });
   const avg=data.length?Math.round(data.reduce((a,b)=>a+b.total,0)/data.length*10)/10:null;
   const predicted=predictedTotal(p);
-  return `<div class="score-sec"><div class="subj-card"><div class="ph score-total-head" style="margin:0 0 12px">📈 总分趋势
-      <div class="score-total-ctrls">
-        <button class="btn btn-ghost btn-sm" onclick="editTotalTarget()">⚙ 目标/及格</button>
-      </div></div>
+  const predictedMax=predictedMaxTotal(p);
+  return `<div class="score-sec"><div class="subj-card"><div class="ph score-total-head" style="margin:0 0 12px">
+      <div class="sc-head">
+        <div class="sc-name">📈 总分趋势</div>
+        <div class="sc-badges">
+          ${(p.totalPass!=null&&p.totalPass!=='')?`<span class="sc-badge pass">及格 ${p.totalPass}</span>`:''}
+          ${(p.totalTarget!=null&&p.totalTarget!=='')?`<span class="sc-badge target">目标 ${p.totalTarget}</span>`:''}
+        </div>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="editTotalTarget()">⚙ 目标/及格</button></div>
     <div class="score-stats">
       <div class="st"><div class="n">${data.length}</div><div class="l">已汇总卷次</div></div>
       <div class="st"><div class="n">${avg==null?'—':avg}</div><div class="l">总分平均</div></div>
       <div class="st"><div class="n">${predicted==null?'—':predicted}</div><div class="l">预测平均分</div></div>
-      ${p.totalTarget!=null&&p.totalTarget!==''?`<div class="st"><div class="n">${p.totalTarget}</div><div class="l">总分目标</div></div>`:''}
-      ${p.totalPass!=null&&p.totalPass!==''?`<div class="st"><div class="n">${p.totalPass}</div><div class="l">总分及格</div></div>`:''}
+      <div class="st"><div class="n">${predictedMax==null?'—':predictedMax}</div><div class="l">预测最高分</div></div>
     </div>
     <div class="score-chart">${chart}</div>
     <div class="total-more" onclick="goToScoreTotal('${p.id}')">查看详细记录 →</div>
@@ -5074,6 +5092,7 @@ function renderScoreTotal(){
   const data=totalByPaper(p);
   const avg=data.length?Math.round(data.reduce((a,b)=>a+b.total,0)/data.length*10)/10:null;
   const predicted=predictedTotal(p);
+  const predictedMax=predictedMaxTotal(p);
   let html=`<div class="score-sec"><div class="score-head">
       <button class="btn btn-ghost btn-sm back" onclick="goBack()">← 返回</button>
       <h2>总分记录</h2>
@@ -5084,6 +5103,7 @@ function renderScoreTotal(){
       <div class="st"><div class="n">${data.length}</div><div class="l">已汇总卷次</div></div>
       <div class="st"><div class="n">${avg==null?'—':avg}</div><div class="l">总分平均</div></div>
       <div class="st"><div class="n">${predicted==null?'—':predicted}</div><div class="l">预测平均分</div></div>
+      <div class="st"><div class="n">${predictedMax==null?'—':predictedMax}</div><div class="l">预测最高分</div></div>
       ${p.totalTarget!=null&&p.totalTarget!==''?`<div class="st"><div class="n">${p.totalTarget}</div><div class="l">总分目标</div></div>`:''}
       ${p.totalPass!=null&&p.totalPass!==''?`<div class="st"><div class="n">${p.totalPass}</div><div class="l">总分及格</div></div>`:''}
     </div>`;
@@ -5093,7 +5113,9 @@ function renderScoreTotal(){
     const list=data.slice().reverse();   // 最新汇总记录排在最前
     html+=`<div style="margin-top:14px"><div class="ph">🧾 已汇总卷次明细</div>
       <div class="paper-list">${list.map(d=>{
-        const expr=d.items.map(it=>`<b>${fmtScoreNum(it.score)}</b>（${esc(it.name)}）`).join('<span class="pp-eq">＋</span>')
+        const expr=d.items.map(it=>it.isDef
+            ?`（${esc(it.name)}）`                                   // 默认分科目：只显示科目名，不加分数
+            :`<b>${fmtScoreNum(it.score)}</b>（${esc(it.name)}）`).join('<span class="pp-eq">＋</span>')
           +`<span class="pp-eq">＝</span><span class="pp-sum">${fmtScoreNum(d.total)}</span>`;
         const dt=(d._dates&&d._dates.length)?d._dates[0]:'';
         return `<div class="paper-row">
@@ -5229,9 +5251,14 @@ function openTestModal(id,defSubjectId){
   const subs=planSubjects(p).filter(s=>!(s.def!=null&&s.def!==''));   // 默认分科目无需登记，不出现在科目选项
   if(!subs.length){toast('请先添加科目');return;}
   const t=id?planTests(p).find(x=>String(x.id)===String(id)):null;
-  const all=planSubjects(p);
   window.__testId=id||null;
-  const opts=(t?all:subs).map(s=>`<option value="${s.id}" ${((t&&String(t.subjectId)===String(s.id))||(!t&&String(defSubjectId)===String(s.id)))?'selected':''}>${esc(s.name)}</option>`).join('');
+  /* 编辑时也只列真实科目；仅当该记录本来就挂在默认分科目上（历史数据）才额外保留这一项，避免选项丢失 */
+  const list=subs.slice();
+  if(t&&!subs.some(s=>String(s.id)===String(t.subjectId))){
+    const own=planSubjects(p).find(s=>String(s.id)===String(t.subjectId));
+    if(own)list.unshift(own);
+  }
+  const opts=list.map(s=>`<option value="${s.id}" ${((t&&String(t.subjectId)===String(s.id))||(!t&&String(defSubjectId)===String(s.id)))?'selected':''}>${esc(s.name)}</option>`).join('');
   document.getElementById('modal-body').innerHTML=`
     <div class="modal-title">${t?'✏️ 编辑测试':'🧪 登记一次测试'}</div>
     <div class="pv-field"><label>科目</label><select id="test-subj" class="pv-input">${opts}</select></div>
